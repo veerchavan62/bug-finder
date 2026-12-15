@@ -11,7 +11,7 @@ from repo_agent.retrieval.chunker import Chunk
 
 def test_parser_and_graph_capture_calls(tmp_path: Path) -> None:
     source = tmp_path / "sample.py"
-    source.write_text("def target():\\n    return 1\\n\\ndef caller():\\n    return target()\\n", encoding="utf-8")
+    source.write_text("def target():\n    return 1\n\ndef caller():\n    return target()\n", encoding="utf-8")
 
     parsed = parse_file(source, tmp_path)
     graph = build_graph(tmp_path)
@@ -23,7 +23,7 @@ def test_parser_and_graph_capture_calls(tmp_path: Path) -> None:
 
 def test_test_functions_link_called_symbols(tmp_path: Path) -> None:
     source = tmp_path / "test_sample.py"
-    source.write_text("def target():\\n    return 1\\n\\ndef test_target():\\n    target()\\n", encoding="utf-8")
+    source.write_text("def target():\n    return 1\n\ndef test_target():\n    target()\n", encoding="utf-8")
 
     graph = build_graph(tmp_path)
 
