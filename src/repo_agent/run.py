@@ -13,7 +13,7 @@ from uuid import uuid4
 from repo_agent.agents.graph import run_task
 from repo_agent.agents.patcher import validate_patch
 from repo_agent.agents.state import AgentState
-from repo_agent.llm.client import LLMClient, Message, OpenAICompatibleProvider
+from repo_agent.llm.client import Budget, LLMClient, Message, OpenAICompatibleProvider, Provider
 from repo_agent.models import Patch, Task, TestResult
 from repo_agent.retrieval.chunker import chunk_repository
 from repo_agent.retrieval.embed_index import ChromaIndex
@@ -23,13 +23,13 @@ from repo_agent.sandbox.runner import (apply_patch, cleanup_workspace, install_d
 
 
 def run_one(task: Task, mode: str = "hybrid+graph", max_attempts: int = 3,
-            run_root: Path = Path("runs"), test_patch: str = "") -> Path:
+            run_root: Path = Path("runs"), test_patch: str = "",
+            provider: Provider | None = None, budget: Budget | None = None) -> Path:
     started = time.monotonic()
     run_id = str(uuid4())
     run_dir = run_root / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
-    provider = OpenAICompatibleProvider()
-    client = LLMClient(provider, run_dir)
+    client = LLMClient(provider or OpenAICompatibleProvider(), run_dir, budget=budget)
     workspace = prepare_workspace(task)
     try:
         install_dependencies(workspace)
@@ -226,3 +226,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
