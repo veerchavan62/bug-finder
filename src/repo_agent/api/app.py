@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import time
@@ -18,6 +19,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from sqlalchemy import DateTime, Engine, String, Text, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -179,6 +182,7 @@ def _index_repository(engine: Engine, repo_id: str, data_root: Path) -> None:
         ChromaIndex(data_root / "vectors" / repo_id).add(chunk_repository(target))
         status = "ready"
     except Exception as failure:
+        logger.exception("Repository indexing failed for %s", repo_id)
         status = "failed"
         error = str(failure)[:4000]
     with Session(engine) as db:
