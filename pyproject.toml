@@ -19,7 +19,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["httpx>=0.27", "mypy>=1.13", "pytest>=8.3", "ruff>=0.8", "types-networkx>=3.4"]
-vectors = ["chromadb>=0.5,<2", "sentence-transformers>=3.2,<6"]
+vectors = ["chromadb>=0.5,<2"]
+semantic = ["sentence-transformers>=3.2,<6"]
 
 [project.scripts]
 repo-agent = "repo_agent.run:main"
@@ -44,3 +45,4 @@ python_version = "3.11"
 mypy_path = "src"
 strict = true
 plugins = ["pydantic.mypy"]
+
