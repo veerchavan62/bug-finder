@@ -52,7 +52,8 @@ def build_graph(root: Path) -> nx.MultiDiGraph:
                 test_node = f"{file.path}::{symbol.name}"
                 if graph.nodes[test_node].get("kind") != "test":
                     continue
-                for _, target, data in graph.out_edges(test_node, data=True):
+                # Snapshot CALLS edges before adding TESTS edges to the same node.
+                for _, target, data in list(graph.out_edges(test_node, data=True)):
                     if data.get("type") == "CALLS" and not data.get("unresolved"):
                         graph.add_edge(test_node, target, type="TESTS")
     return graph
