@@ -1,0 +1,22 @@
+services:
+  api:
+    build: .
+    environment:
+      REPO_AGENT_DATABASE: sqlite:////data/repo_agent.db
+      REPO_AGENT_DATA: /data
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      LLM_INPUT_USD_PER_MILLION: ${LLM_INPUT_USD_PER_MILLION:-}
+      LLM_OUTPUT_USD_PER_MILLION: ${LLM_OUTPUT_USD_PER_MILLION:-}
+    volumes:
+      - api-data:/data
+    ports:
+      - "8000:8000"
+  frontend:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+volumes:
+  api-data:

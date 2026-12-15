@@ -24,6 +24,14 @@ The API is at `http://localhost:8000`; the UI is at `http://localhost:8080`.
 For live runs, configure `OPENAI_API_KEY`, `OPENAI_MODEL`, and the model's input/output
 prices through `LLM_INPUT_USD_PER_MILLION` and `LLM_OUTPUT_USD_PER_MILLION`.
 
+## Vercel hosting
+
+The Vercel configuration builds and hosts the frontend from `frontend/`. Set
+`VITE_API_BASE_URL` in the Vercel project to the public base URL of the separately
+hosted Python API. Set `REPO_AGENT_CORS_ORIGINS` on that API to the Vercel site's exact
+origin. The API and Docker-based test runner need a host that supports persistent
+storage and Docker; they do not run as part of this static Vercel deployment.
+
 ## Benchmark workflow
 
 1. Choose a repository from the [official GSoC organization list](https://summerofcode.withgoogle.com/programs/2026/organizations).
@@ -47,9 +55,8 @@ The harness can compare no retrieval, vector, hybrid, and hybrid plus graph mode
 and without the retry loop. The deterministic hash embedder is only a local fallback;
 it does not provide semantic embeddings. Supply a semantic embedding function for a fair
 vector baseline. The source parser currently uses Python's built-in AST rather than
-tree-sitter. API run submission records queued work but does not yet dispatch a full
-agent run. Real issues, agent providers, and benchmark results have not been validated
-in this checkout, so no solve-rate claims are made.
+tree-sitter. The API dispatches runs in a background task, so production use requires a
+reliable worker and persistent storage. Real issues, agent providers, and benchmark
+results have not been validated in this checkout, so no solve-rate claims are made.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/EXAMPLES.md](docs/EXAMPLES.md).
-
