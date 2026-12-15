@@ -147,12 +147,10 @@ function App() {
     <main id="top" className="layout">
       <section className="intro"><div className="eyebrow">ISSUE → PATCH → TESTS</div><h1>Try a bug fix.</h1><p>Connect a GitHub repository, describe a bug, and review the agent's patch and test results.</p></section>
 
-      {apiNotConfigured && <p className="notice notice-error" role="status">The web page is live, but the agent API is not connected yet. Deploy the Python API and set <code>VITE_API_BASE_URL</code> in Vercel to enable repository indexing and runs.</p>}
-
       <section className="card"><div className="card-heading"><span className="step-number">1</span><div><h2>Connect a repository</h2><p>Index a public GitHub repository to get started.</p></div></div>
         <form onSubmit={connectRepository} className="form-row">
           <label className="field grow"><span>GitHub repository URL</span><input type="url" required value={repoUrl} onChange={e => setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repo" /></label>
-          <button className="button secondary" type="submit" disabled={busy || repoStatus === 'indexing' || apiNotConfigured}>{repoStatus === 'indexing' ? <><i className="spinner"/> Indexing</> : 'Connect'}</button>
+          <button className="button secondary" type="submit" disabled={busy || repoStatus === 'indexing'}>{repoStatus === 'indexing' ? <><i className="spinner"/> Indexing</> : 'Connect'}</button>
         </form>
         {repoId && <div className={`inline-status ${repoStatus}`}><span className="status-dot"/>{repoStatus === 'ready' ? 'Repository ready' : repoStatus === 'failed' ? 'Indexing failed' : 'Indexing repository'}</div>}
       </section>
