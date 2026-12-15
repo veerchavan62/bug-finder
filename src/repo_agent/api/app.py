@@ -82,6 +82,10 @@ def create_app(database_url: str | None = None) -> FastAPI:
     def session() -> Session:
         return Session(engine)
 
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
     @app.post("/repos", status_code=202)
     def add_repo(body: AddRepo, background: BackgroundTasks) -> dict[str, str]:
         with session() as db:
@@ -219,3 +223,4 @@ def _run_agent(engine: Engine, params: tuple[str, str, str, str, list[str], list
 
 
 app = create_app()
+
