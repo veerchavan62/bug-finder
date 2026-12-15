@@ -3,181 +3,172 @@ import { createRoot } from 'react-dom/client';
 import { formatDiff } from './diff';
 import './style.css';
 
-type TestResult = { passed: boolean; failed: string[]; output: string };
-type RunReport = {
-  patch?: string;
-  trace?: { trace?: { status?: string; attempts?: number; explanation?: string; test_result?: TestResult } };
-  error?: string;
-};
-type Run = { run_id: string; status: string; issue_text?: string; report?: RunReport };
-type RepoStatus = 'idle' | 'indexing' | 'ready' | 'failed';
+const STAGES = ['cloning', 'detecting environment', 'installing dependencies', 'indexing and building graph',
+  'running tests', 'triaging failures', 'localizing', 'patching', 'verifying', 'reporting'];
+type Stage = {name: string; status: string};
+type TestSummary = {passed?: boolean; failed?: string[]; output?: string; scope?: string} | null;
+type Finding = {finding_id: string; title: string; root_cause: string; files_touched: string[]; diff: string;
+  before_tests: TestSummary; after_tests: TestSummary; status: 'fixed' | 'partially fixed' | 'could not fix'; confidence: number};
+type Analysis = {analysis_id: string; status: string; stage: string; stages: Stage[]; findings: Finding[];
+  commit?: string | null; message?: string | null};
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
-const apiNotConfigured = apiBase === '/api' && !['localhost', '127.0.0.1'].includes(window.location.hostname);
 function apiUrl(path: string): string {
   const endpoint = path.replace(/^\/api/, '');
   return apiBase === '/api' ? path : `${apiBase}${endpoint}`;
 }
 
-async function api<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(url), options);
+async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(apiUrl(path), options);
   const body = await response.text();
   let data: {detail?: unknown};
-  try {
-    data = JSON.parse(body) as {detail?: unknown};
-  } catch {
-    if (apiNotConfigured) {
-      throw new Error('The agent API is not connected yet. Deploy the Python API and set VITE_API_BASE_URL in Vercel.');
-    }
-    throw new Error(`The API returned an unexpected response (HTTP ${response.status}). Check the API URL and logs.`);
-  }
+  try { data = JSON.parse(body) as {detail?: unknown}; }
+  catch { throw new Error(`The analysis service returned an unexpected response (HTTP ${response.status}).`); }
   if (!response.ok) {
-    const detail = typeof data.detail === 'string' ? data.detail : 'Request failed';
+    const detail = typeof data.detail === 'string' ? data.detail : response.status === 422
+      ? 'Enter a valid GitHub repository URL and optional branch or ref.' : 'Could not start the analysis.';
     throw new Error(detail);
   }
   return data as T;
 }
 
 function App() {
-  const [repoUrl, setRepoUrl] = React.useState('https://github.com/veerchavan62/bug-finder');
-  const [repoId, setRepoId] = React.useState('');
-  const [repoStatus, setRepoStatus] = React.useState<RepoStatus>('idle');
-  const [issue, setIssue] = React.useState('');
-  const [testIds, setTestIds] = React.useState('');
-  const [run, setRun] = React.useState<Run | null>(null);
+  const [repoUrl, setRepoUrl] = React.useState('');
+  const [ref, setRef] = React.useState('');
+  const [issueNumber, setIssueNumber] = React.useState('');
+  const [focusText, setFocusText] = React.useState('');
+  const [analysis, setAnalysis] = React.useState<Analysis | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [message, setMessage] = React.useState('');
+  const [error, setError] = React.useState('');
 
   React.useEffect(() => {
-    if (!repoId || repoStatus !== 'indexing') return;
-    const poll = window.setInterval(async () => {
+    if (!analysis?.analysis_id || !['queued', 'running'].includes(analysis.status)) return;
+    let active = true;
+    let pollTimer = 0;
+    const refresh = async () => {
       try {
-        const state = await api<{status: RepoStatus}>(`/api/repos/${repoId}/status`);
-        setRepoStatus(state.status);
-        if (state.status === 'ready') setMessage('Repository indexed and ready.');
-        if (state.status === 'failed') setMessage('Indexing failed. Check the API logs and try again.');
-      } catch (error) {
-        setMessage(error instanceof Error ? error.message : 'Could not check repository status.');
-        setRepoStatus('failed');
-      }
-    }, 1800);
-    return () => window.clearInterval(poll);
-  }, [repoId, repoStatus]);
-
-  React.useEffect(() => {
-    if (!run?.run_id || !['queued', 'running'].includes(run.status)) return;
-    const events = new EventSource(apiUrl(`/api/runs/${run.run_id}/events`));
-    events.onmessage = async event => {
-      const state = JSON.parse(event.data) as {status: string};
-      setRun(current => current ? {...current, status: state.status} : current);
-      if (state.status === 'completed' || state.status === 'failed') {
-        events.close();
-        try {
-          const result = await api<Run>(`/api/runs/${run.run_id}`);
-          setRun(result);
-        } catch (error) {
-          setMessage(error instanceof Error ? error.message : 'Could not load the run report.');
+        const result = await api<Analysis>(`/api/analyses/${analysis.analysis_id}`);
+        if (active) setAnalysis(result);
+        if (active && ['queued', 'running'].includes(result.status)) {
+          pollTimer = window.setTimeout(refresh, 2500);
         }
+      } catch (reason) {
+        if (active) setError(reason instanceof Error ? reason.message : 'Could not load analysis progress.');
       }
     };
-    events.onerror = () => {
-      events.close();
-      setMessage('Live updates disconnected. The run may still be available in its report.');
+    const events = new EventSource(apiUrl(`/api/analyses/${analysis.analysis_id}/events`));
+    events.onmessage = event => {
+      try {
+        const result = JSON.parse(event.data) as Analysis;
+        if (active) setAnalysis(result);
+        if (!['queued', 'running'].includes(result.status)) events.close();
+      } catch { /* polling below remains the fallback */ }
     };
-    return () => events.close();
-  }, [run?.run_id]);
+    events.onerror = () => { events.close(); void refresh(); };
+    return () => { active = false; events.close(); window.clearTimeout(pollTimer); };
+  }, [analysis?.analysis_id, analysis?.status]);
 
-  async function connectRepository(event: React.FormEvent) {
+  async function analyze(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setMessage('');
-    setRun(null);
-    setRepoId('');
-    setRepoStatus('indexing');
+    setError('');
+    setAnalysis(null);
     try {
-      const result = await api<{id: string; status: RepoStatus}>('/api/repos', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({url: repoUrl.trim()}),
+      const body: Record<string, string | number> = {repo_url: repoUrl.trim()};
+      if (ref.trim()) body.ref = ref.trim();
+      if (issueNumber.trim()) body.issue_number = Number(issueNumber);
+      if (focusText.trim()) body.focus_text = focusText.trim();
+      const result = await api<{analysis_id: string}>('/api/analyses', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
       });
-      setRepoId(result.id);
-      setRepoStatus(result.status);
-      setMessage(result.status === 'ready' ? 'Repository is ready.' : 'Indexing repository…');
-    } catch (error) {
-      setRepoStatus('failed');
-      setMessage(error instanceof Error ? error.message : 'Could not connect repository.');
-    } finally {
-      setBusy(false);
-    }
+      setAnalysis({analysis_id: result.analysis_id, status: 'queued', stage: 'cloning', stages: [], findings: []});
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not start the analysis.');
+    } finally { setBusy(false); }
   }
 
-  async function startRun(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage('');
-    try {
-      const failTests = testIds.split(/[\n,]/).map(value => value.trim()).filter(Boolean);
-      const result = await api<{run_id: string; status: string}>(`/api/repos/${repoId}/ask`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({issue_text: issue.trim(), fail_tests: failTests}),
-      });
-      setRun({run_id: result.run_id, status: result.status, issue_text: issue.trim()});
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not start the run.');
-    } finally {
-      setBusy(false);
-    }
+  function downloadPatch() {
+    const patch = (analysis?.findings ?? []).filter(item => item.diff).map(item => item.diff).join('\n');
+    if (!patch) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([patch], {type: 'text/x-diff'}));
+    link.download = 'repo-agent-findings.patch';
+    link.click();
+    URL.revokeObjectURL(link.href);
   }
 
-  async function copyPatch() {
-    try {
-      await navigator.clipboard.writeText(patch);
-      setMessage('Patch copied to clipboard.');
-    } catch {
-      setMessage('Clipboard access is unavailable. Select the diff to copy it.');
-    }
-  }
-
-  const patch = run?.report?.patch ?? '';
-  const finalState = run?.report?.trace?.trace;
-  const testResult = finalState?.test_result;
-  const running = run && ['queued', 'running'].includes(run.status);
+  const running = Boolean(analysis && ['queued', 'running'].includes(analysis.status));
+  const completed = Boolean(analysis && !running);
+  const stages = new Map((analysis?.stages ?? []).map(stage => [stage.name, stage.status]));
+  const patchCount = (analysis?.findings ?? []).filter(item => item.diff).length;
 
   return <div className="app-shell">
-    <header className="topbar"><a className="brand" href="#top"><span className="brand-mark">R</span>repo-agent</a><span className="topbar-note">Python bug-fixing workspace</span></header>
+    <header className="topbar"><a className="brand" href="#top"><span className="brand-mark">R</span>repo-agent</a><span className="topbar-note">Autonomous repository analysis</span></header>
     <main id="top" className="layout">
-      <section className="intro"><div className="eyebrow">ISSUE → PATCH → TESTS</div><h1>Try a bug fix.</h1><p>Connect a GitHub repository, describe a bug, and review the agent's patch and test results.</p></section>
+      <section className="intro"><div className="eyebrow">DISCOVER → FIX → VERIFY</div><h1>Find the bug for me.</h1>
+        <p>Paste a GitHub repository. The agent will run its tests, investigate failures, and verify any proposed fixes.</p></section>
 
-      <section className="card"><div className="card-heading"><span className="step-number">1</span><div><h2>Connect a repository</h2><p>Index a public GitHub repository to get started.</p></div></div>
-        <form onSubmit={connectRepository} className="form-row">
-          <label className="field grow"><span>GitHub repository URL</span><input type="url" required value={repoUrl} onChange={e => setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repo" /></label>
-          <button className="button secondary" type="submit" disabled={busy || repoStatus === 'indexing'}>{repoStatus === 'indexing' ? <><i className="spinner"/> Indexing</> : 'Connect'}</button>
+      <section className="card">
+        <form onSubmit={analyze}>
+          <label className="field"><span>GitHub repository URL</span><input aria-label="GitHub repository URL" type="url" required
+            value={repoUrl} onChange={event => setRepoUrl(event.target.value)}
+            placeholder="https://github.com/owner/repository" /></label>
+          <label className="field"><span>Branch or ref <em>(optional)</em></span><input aria-label="Branch or ref (optional)" type="text" value={ref}
+            onChange={event => setRef(event.target.value)} placeholder="main" /></label>
+          <details className="advanced"><summary>Advanced (optional)</summary>
+            <label className="field"><span>Issue number to focus on <em>(optional)</em></span><input type="number" min="1" value={issueNumber}
+              onChange={event => setIssueNumber(event.target.value)} placeholder="e.g. 42" /></label>
+            <label className="field"><span>Additional description <em>(optional)</em></span><textarea value={focusText}
+              onChange={event => setFocusText(event.target.value)} placeholder="Anything specific the analysis should focus on?" /></label>
+          </details>
+          <div className="submit-row"><span className="hint">Analysis is read-only. Patches are downloadable; nothing is pushed to GitHub.</span>
+            <button className="button primary" type="submit" disabled={busy || running}>{busy ? 'Starting…' : 'Analyze'}<span aria-hidden="true">→</span></button></div>
         </form>
-        {repoId && <div className={`inline-status ${repoStatus}`}><span className="status-dot"/>{repoStatus === 'ready' ? 'Repository ready' : repoStatus === 'failed' ? 'Indexing failed' : 'Indexing repository'}</div>}
       </section>
 
-      <section className={`card ${repoStatus !== 'ready' ? 'card-muted' : ''}`}><div className="card-heading"><span className="step-number">2</span><div><h2>Describe the issue</h2><p>Include the behavior you expected and what happened instead.</p></div></div>
-        <form onSubmit={startRun}>
-          <label className="field"><span>Issue description</span><textarea required minLength={1} value={issue} onChange={e => setIssue(e.target.value)} placeholder="Example: Passing an empty string to parse_value raises IndexError. It should return an empty result." disabled={repoStatus !== 'ready'} /></label>
-          <label className="field"><span>Failing pytest ID</span><textarea className="test-input" required value={testIds} onChange={e => setTestIds(e.target.value)} placeholder={'tests/test_parser.py::test_empty_value\nOne test per line'} disabled={repoStatus !== 'ready'} /></label>
-          <div className="submit-row"><span className="hint">Tests run in an isolated Docker container.</span><button className="button primary" type="submit" disabled={busy || repoStatus !== 'ready' || !issue.trim() || !testIds.trim() || Boolean(running)}>{busy ? 'Starting…' : 'Run agent'}<span aria-hidden="true">→</span></button></div>
-        </form>
-      </section>
+      {error && <p className="notice notice-error" role="alert">{error}</p>}
 
-      {message && <p className={`notice ${repoStatus === 'failed' ? 'notice-error' : ''}`} role="status">{message}</p>}
-
-      {run && <section className="card results" aria-live="polite"><div className="results-heading"><div><div className="eyebrow">AGENT RUN</div><h2>{running ? 'Working on the issue' : run.status === 'completed' ? 'Run complete' : 'Run finished'}</h2></div><span className={`badge ${running ? 'badge-running' : run.status === 'completed' ? 'badge-success' : 'badge-error'}`}>{run.status}</span></div>
-        {running ? <div className="progress-panel"><i className="spinner large"/><div><strong>Analyzing code and testing a patch</strong><p>The agent is locating relevant files, trying a fix, and running the selected tests.</p></div></div> : <>
-          {run.report?.error && <div className="notice notice-error">{run.report.error}</div>}
-          {finalState?.explanation && <p className="result-summary">{finalState.explanation} {finalState.attempts ? `Attempts: ${finalState.attempts}.` : ''}</p>}
-          {testResult && <div className={`test-result ${testResult.passed ? 'test-pass' : 'test-fail'}`}><div className="test-title"><strong>{testResult.passed ? '✓ Tests passed' : 'Tests failed'}</strong>{testResult.failed.length > 0 && <span>{testResult.failed.join(', ')}</span>}</div>{testResult.output && <details><summary>Test output</summary><pre>{testResult.output}</pre></details>}</div>}
-          {patch && <div className="patch-section"><div className="patch-title"><h3>Proposed patch</h3><button className="copy-button" onClick={copyPatch}>Copy diff</button></div><pre className="diff">{formatDiff(patch).map((line, index) => <span className={`diff-${line.kind}`} key={index}>{line.text}{'\n'}</span>)}</pre></div>}
-          {!patch && !run.report?.error && <p className="hint">No patch was returned for this run.</p>}
+      {analysis && <section className="card results" aria-live="polite">
+        <div className="results-heading"><div><div className="eyebrow">REPOSITORY ANALYSIS</div>
+          <h2>{running ? 'Analyzing your repository' : analysis.status === 'unsupported' ? 'Project not supported' : 'Analysis complete'}</h2></div>
+          <span className={`badge ${running ? 'badge-running' : analysis.status === 'completed' ? 'badge-success' : 'badge-error'}`}>{analysis.status}</span></div>
+        {running && <div className="stage-list" aria-label="Analysis progress">{STAGES.map((stage, index) => {
+          const state = stages.get(stage) ?? (stage === analysis.stage ? 'running' : 'pending');
+          return <div className={`stage-row stage-${state}`} key={stage}><span className="stage-icon">{state === 'complete' ? '✓' : state === 'running' ? <i className="spinner"/> : index + 1}</span><span>{stage}</span>{state === 'running' && <small>In progress</small>}</div>;
+        })}</div>}
+        {analysis.message && <p className={analysis.status === 'failed' || analysis.status === 'unsupported' ? 'analysis-message' : 'result-summary'}>{analysis.message}</p>}
+        {analysis.commit && <p className="hint">Analyzed commit <code>{analysis.commit.slice(0, 12)}</code></p>}
+        {completed && analysis.findings.length > 0 && <><div className="findings-heading"><h3>Findings <span>{analysis.findings.length}</span></h3>
+          {patchCount > 0 && <button className="button secondary" onClick={downloadPatch}>Download patch</button>}</div>
+          <div className="finding-list">{analysis.findings.map(finding => <details className="finding" key={finding.finding_id}>
+            <summary><span className="finding-title">{finding.title}</span><span className={`finding-status status-${finding.status.replaceAll(' ', '-')}`}>{finding.status}</span></summary>
+            <div className="finding-content"><h4>Root cause</h4><p className="root-cause">{finding.root_cause}</p>
+              <p><strong>Confidence:</strong> {Math.round(finding.confidence * 100)}%</p>
+              <h4>Files touched</h4>{finding.files_touched?.length ? <ul>{finding.files_touched.map(file => <li key={file}><code>{file.replace(/^[ab]\//, '')}</code></li>)}</ul> : <p className="hint">No files changed.</p>}
+              <h4>Before</h4><TestSummaryView result={finding.before_tests}/><h4>After</h4><TestSummaryView result={finding.after_tests}/>
+              {finding.diff && <><h4>Proposed diff</h4><pre className="diff">{formatDiff(finding.diff).map((line, index) => <span className={`diff-${line.kind}`} key={index}>{line.text}{'\n'}</span>)}</pre></>}
+            </div>
+          </details>)}</div>
         </>}
+        {completed && analysis.findings.length === 0 && <div className="empty-findings"><strong>No failing tests or detectable bugs found.</strong><p>Nothing was changed or pushed to GitHub.</p></div>}
       </section>}
-      <footer>Review every patch before applying it to your repository.</footer>
+      <footer>Review every proposed patch before applying it to your repository.</footer>
     </main>
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+function TestSummaryView({result}: {result: TestSummary}) {
+  if (!result) return <p className="hint">No automated test result available.</p>;
+  return <div className={`test-result ${result.passed ? 'test-pass' : 'test-fail'}`}>
+    <div className="test-title"><strong>{result.passed ? '✓ Passed' : 'Failed'}</strong>
+      {result.failed?.length ? <span>{result.failed.join(', ')}</span> : null}</div>
+    {result.scope && <p className="hint">Checked: {result.scope}</p>}
+    {result.output && <details><summary>Test output</summary><pre>{result.output}</pre></details>}
+  </div>;
+}
+
+export {App};
+if (typeof document !== 'undefined') {
+  createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+}
 
