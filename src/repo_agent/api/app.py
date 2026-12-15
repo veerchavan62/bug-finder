@@ -94,10 +94,15 @@ def create_app(database_url: str | None = None) -> FastAPI:
         with session() as db:
             found = db.scalar(select(RepoRecord).where(RepoRecord.url == str(body.url)))
             if found:
-                return {"id": found.id, "status": found.status}
-            repo_id = str(uuid4())
-            record = RepoRecord(id=repo_id, url=str(body.url), status="indexing")
-            db.add(record)
+                if found.status != "failed":
+                    return {"id": found.id, "status": found.status}
+                repo_id = found.id
+                found.status = "indexing"
+                found.commit = None
+                found.local_path = None
+            else:
+                repo_id = str(uuid4())
+                db.add(RepoRecord(id=repo_id, url=str(body.url), status="indexing"))
             db.commit()
         background.add_task(_index_repository, engine, repo_id, data_root)
         return {"id": repo_id, "status": "indexing"}
