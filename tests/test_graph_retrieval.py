@@ -27,7 +27,8 @@ def test_test_functions_link_called_symbols(tmp_path: Path) -> None:
 
     graph = build_graph(tmp_path)
 
-    assert graph.has_edge("test_sample.py::test_target", "test_sample.py::target", type="TESTS")
+    edges = graph.get_edge_data("test_sample.py::test_target", "test_sample.py::target")
+    assert edges and any(edge.get("type") == "TESTS" for edge in edges.values())
 
 
 def test_bm25_ranks_matching_chunk() -> None:
@@ -37,3 +38,4 @@ def test_bm25_ranks_matching_chunk() -> None:
     results = BM25Index([matching, other]).search("empty input")
 
     assert results[0][0] == matching
+
