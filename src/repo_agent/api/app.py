@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
 import time
 from collections.abc import Iterator
@@ -178,6 +179,8 @@ def _index_repository(engine: Engine, repo_id: str, data_root: Path) -> None:
     error: str | None = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            shutil.rmtree(target)
         subprocess.run(["git", "clone", "--depth", "1", repo_url, str(target)],
                        check=True, capture_output=True, text=True, timeout=300)
         commit = subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"],
@@ -188,6 +191,8 @@ def _index_repository(engine: Engine, repo_id: str, data_root: Path) -> None:
         status = "ready"
     except Exception as failure:
         logger.exception("Repository indexing failed for %s", repo_id)
+        if isinstance(failure, subprocess.CalledProcessError):
+            logger.error("Indexing command output: %s", failure.stderr or failure.stdout)
         status = "failed"
         error = str(failure)[:4000]
     with Session(engine) as db:
