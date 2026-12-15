@@ -13,6 +13,7 @@ type Run = { run_id: string; status: string; issue_text?: string; report?: RunRe
 type RepoStatus = 'idle' | 'indexing' | 'ready' | 'failed';
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const apiNotConfigured = apiBase === '/api' && !['localhost', '127.0.0.1'].includes(window.location.hostname);
 function apiUrl(path: string): string {
   const endpoint = path.replace(/^\/api/, '');
   return apiBase === '/api' ? path : `${apiBase}${endpoint}`;
@@ -20,7 +21,16 @@ function apiUrl(path: string): string {
 
 async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(apiUrl(url), options);
-  const data = await response.json();
+  const body = await response.text();
+  let data: {detail?: unknown};
+  try {
+    data = JSON.parse(body) as {detail?: unknown};
+  } catch {
+    if (apiNotConfigured) {
+      throw new Error('The agent API is not connected yet. Deploy the Python API and set VITE_API_BASE_URL in Vercel.');
+    }
+    throw new Error(`The API returned an unexpected response (HTTP ${response.status}). Check the API URL and logs.`);
+  }
   if (!response.ok) {
     const detail = typeof data.detail === 'string' ? data.detail : 'Request failed';
     throw new Error(detail);
@@ -137,10 +147,12 @@ function App() {
     <main id="top" className="layout">
       <section className="intro"><div className="eyebrow">ISSUE → PATCH → TESTS</div><h1>Try a bug fix.</h1><p>Connect a GitHub repository, describe a bug, and review the agent's patch and test results.</p></section>
 
+      {apiNotConfigured && <p className="notice notice-error" role="status">The web page is live, but the agent API is not connected yet. Deploy the Python API and set <code>VITE_API_BASE_URL</code> in Vercel to enable repository indexing and runs.</p>}
+
       <section className="card"><div className="card-heading"><span className="step-number">1</span><div><h2>Connect a repository</h2><p>Index a public GitHub repository to get started.</p></div></div>
         <form onSubmit={connectRepository} className="form-row">
           <label className="field grow"><span>GitHub repository URL</span><input type="url" required value={repoUrl} onChange={e => setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repo" /></label>
-          <button className="button secondary" type="submit" disabled={busy || repoStatus === 'indexing'}>{repoStatus === 'indexing' ? <><i className="spinner"/> Indexing</> : 'Connect'}</button>
+          <button className="button secondary" type="submit" disabled={busy || repoStatus === 'indexing' || apiNotConfigured}>{repoStatus === 'indexing' ? <><i className="spinner"/> Indexing</> : 'Connect'}</button>
         </form>
         {repoId && <div className={`inline-status ${repoStatus}`}><span className="status-dot"/>{repoStatus === 'ready' ? 'Repository ready' : repoStatus === 'failed' ? 'Indexing failed' : 'Indexing repository'}</div>}
       </section>
@@ -170,3 +182,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+
