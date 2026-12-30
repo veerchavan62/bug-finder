@@ -16,7 +16,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; }
 button, input, textarea { font: inherit; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid #72bd94; outline-offset: 2px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #18734b; outline-offset: 3px; }
 
 .app-shell { min-height: 100vh; }
 .topbar { height: 68px; display: flex; align-items: center; justify-content: space-between; padding: 0 max(28px, calc((100vw - 920px) / 2)); border-bottom: 1px solid var(--line); background: #fff; }
@@ -25,9 +25,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .topbar-note { color: #7a857d; font-size: 13px; }
 .layout { width: min(100% - 32px, 760px); margin: 0 auto; padding: 56px 0 40px; }
 .intro { margin: 0 0 28px; }
-.eyebrow { color: var(--green); font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .1em; }
-.intro h1 { margin: 9px 0 8px; font-size: clamp(34px, 6vw, 47px); letter-spacing: -.055em; line-height: 1.08; }
+.intro h1 { margin: 0 0 10px; font-size: clamp(34px, 6vw, 47px); letter-spacing: -.04em; line-height: 1.08; }
 .intro p { max-width: 590px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.6; }
+.intro .intro-note { margin-top: 12px; color: #526158; font-size: 13px; }
 .card { margin: 16px 0; padding: 25px 27px; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 6px 22px #18392808; }
 .card-heading { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 22px; }
 .step-number { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border: 1px solid #cfe2d5; border-radius: 50%; color: var(--green); background: #f1f8f3; font-size: 13px; font-weight: 700; }
@@ -52,7 +52,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .button.primary { color: white; background: var(--green); }
 .button.primary:not(:disabled):hover { background: var(--green-dark); }
 .submit-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 2px; }
-.hint { color: #7c8780; font-size: 12px; }
+.hint { color: #5f6d63; font-size: 12px; }
 .inline-status { display: flex; align-items: center; gap: 8px; margin: 15px 0 0 44px; color: #637168; font-size: 12px; }
 .inline-status.ready { color: var(--green); }
 .inline-status.failed { color: #ae4841; }
@@ -69,7 +69,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .field em { color: #89938c; font-style: normal; font-weight: 400; }
 .results { margin-top: 24px; }
 .results-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-.results-heading .eyebrow { margin-bottom: 5px; }
+
 .badge { padding: 5px 9px; border-radius: 20px; font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
 .badge-running { color: #8d6922; background: #fff6df; }
 .badge-success { color: #176a45; background: #e8f5ed; }
@@ -107,6 +107,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .spinner { width: 14px; height: 14px; display: inline-block; border: 2px solid #c5d7ca; border-top-color: var(--green); border-radius: 50%; animation: spin .7s linear infinite; }
 .spinner.large { width: 25px; height: 25px; flex: 0 0 25px; border-width: 3px; }
 @keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
 .result-summary { margin: 0 0 17px; color: #536057; font-size: 14px; }
 .test-result { margin: 14px 0 20px; padding: 14px; border: 1px solid #dce8df; border-radius: 9px; background: #f8fbf8; }
 .test-fail { border-color: #efd9d6; background: #fff9f8; }
