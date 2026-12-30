@@ -40,6 +40,7 @@ function App() {
   const [analysis, setAnalysis] = React.useState<Analysis | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [connectionMessage, setConnectionMessage] = React.useState('');
 
   React.useEffect(() => {
     if (!analysis?.analysis_id || !['queued', 'running'].includes(analysis.status)) return;
@@ -48,19 +49,28 @@ function App() {
     const refresh = async () => {
       try {
         const result = await api<Analysis>(`/api/analyses/${analysis.analysis_id}`);
-        if (active) setAnalysis(result);
+        if (active) {
+          setAnalysis(result);
+          setConnectionMessage('');
+        }
         if (active && ['queued', 'running'].includes(result.status)) {
           pollTimer = window.setTimeout(refresh, 2500);
         }
-      } catch (reason) {
-        if (active) setError(reason instanceof Error ? reason.message : 'Could not load analysis progress.');
+      } catch {
+        if (active) {
+          setConnectionMessage('Connection interrupted. Retrying progress updates…');
+          pollTimer = window.setTimeout(refresh, 5000);
+        }
       }
     };
     const events = new EventSource(apiUrl(`/api/analyses/${analysis.analysis_id}/events`));
     events.onmessage = event => {
       try {
         const result = JSON.parse(event.data) as Analysis;
-        if (active) setAnalysis(result);
+        if (active) {
+          setAnalysis(result);
+          setConnectionMessage('');
+        }
         if (!['queued', 'running'].includes(result.status)) events.close();
       } catch { /* polling below remains the fallback */ }
     };
@@ -72,6 +82,7 @@ function App() {
     event.preventDefault();
     setBusy(true);
     setError('');
+    setConnectionMessage('');
     setAnalysis(null);
     try {
       const body: Record<string, string | number> = {repo_url: repoUrl.trim()};
@@ -105,8 +116,9 @@ function App() {
   return <div className="app-shell">
     <header className="topbar"><a className="brand" href="#top"><span className="brand-mark">R</span>repo-agent</a><span className="topbar-note">Autonomous repository analysis</span></header>
     <main id="top" className="layout">
-      <section className="intro"><div className="eyebrow">DISCOVER → FIX → VERIFY</div><h1>Find the bug for me.</h1>
-        <p>Paste a GitHub repository. The agent will run its tests, investigate failures, and verify any proposed fixes.</p></section>
+      <section className="intro"><h1>Trace a repository failure.</h1>
+        <p>Give repo-agent a GitHub repository to run its tests, investigate failures, and return a patch you can review.</p>
+        <p className="intro-note">Read-only: nothing is pushed to GitHub.</p></section>
 
       <section className="card">
         <form onSubmit={analyze}>
@@ -121,17 +133,19 @@ function App() {
             <label className="field"><span>Additional description <em>(optional)</em></span><textarea value={focusText}
               onChange={event => setFocusText(event.target.value)} placeholder="Anything specific the analysis should focus on?" /></label>
           </details>
-          <div className="submit-row"><span className="hint">Analysis is read-only. Patches are downloadable; nothing is pushed to GitHub.</span>
-            <button className="button primary" type="submit" disabled={busy || running}>{busy ? 'Starting…' : 'Analyze'}<span aria-hidden="true">→</span></button></div>
+          <div className="submit-row">
+            <button className="button primary" type="submit" disabled={busy || running}>{busy ? 'Starting…' : 'Analyze repository'}<span aria-hidden="true">→</span></button>
+          </div>
         </form>
       </section>
 
       {error && <p className="notice notice-error" role="alert">{error}</p>}
 
-      {analysis && <section className="card results" aria-live="polite">
-        <div className="results-heading"><div><div className="eyebrow">REPOSITORY ANALYSIS</div>
-          <h2>{running ? 'Analyzing your repository' : analysis.status === 'unsupported' ? 'Project not supported' : 'Analysis complete'}</h2></div>
-          <span className={`badge ${running ? 'badge-running' : analysis.status === 'completed' ? 'badge-success' : 'badge-error'}`}>{analysis.status}</span></div>
+      {analysis && <section className="card results">
+        <div className="results-heading"><div>
+          <h2 aria-live="polite">{running ? 'Analyzing your repository' : analysis.status === 'unsupported' ? 'Project not supported' : analysis.status === 'failed' ? 'Analysis couldn’t finish' : analysis.status === 'completed' ? 'Analysis complete' : 'Analysis status'}</h2></div>
+          <span role="status" className={`badge ${running ? 'badge-running' : analysis.status === 'completed' ? 'badge-success' : 'badge-error'}`}>{statusLabel(analysis.status)}</span></div>
+        {connectionMessage && <p className="notice" role="status">{connectionMessage}</p>}
         {running && <div className="stage-list" aria-label="Analysis progress">{STAGES.map((stage, index) => {
           const state = stages.get(stage) ?? (stage === analysis.stage ? 'running' : 'pending');
           return <div className={`stage-row stage-${state}`} key={stage}><span className="stage-icon">{state === 'complete' ? '✓' : state === 'running' ? <i className="spinner"/> : index + 1}</span><span>{stage}</span>{state === 'running' && <small>In progress</small>}</div>;
@@ -155,6 +169,17 @@ function App() {
       <footer>Review every proposed patch before applying it to your repository.</footer>
     </main>
   </div>;
+}
+
+function statusLabel(status: string) {
+  const labels: Record<string, string> = {
+    queued: 'Queued',
+    running: 'Running',
+    completed: 'Completed',
+    failed: 'Failed',
+    unsupported: 'Unsupported',
+  };
+  return labels[status] ?? status.replaceAll('_', ' ');
 }
 
 function TestSummaryView({result}: {result: TestSummary}) {
